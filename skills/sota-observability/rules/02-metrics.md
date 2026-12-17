@@ -156,6 +156,17 @@ histogram_quantile(0.99,
   you compute "fraction of requests under 300ms" exactly:
   `sum(rate(..._bucket{le="0.3"}[5m])) / sum(rate(..._count[5m]))` — this is
   your latency SLI, more robust than thresholding a quantile estimate.
+- **A quantile in the `+Inf` bucket is not a measurement.** `histogram_quantile`
+  returns the upper bound of the second-highest bucket when the quantile falls in
+  the highest one (Prometheus `querying/functions.md`), so a p99 that reads exactly
+  your top finite boundary means "at least that", possibly much more. Never log it
+  or compare it as a latency. At low volume one request **is** the p99: with 44
+  calls in 5 min, 1 slow call is more than 1 %, so the p99 lands in its bucket, and a
+  call that never finished reads as your top edge. Anything that acts on a quantile,
+  above all an automated restart ([rules/05](05-operational-readiness.md) §1), also needs a count: requests in the
+  window ≥ N, or the count above the threshold (a bucket ratio, as above) ≥ K.
+  Field-reported 2026-11-15: a watchdog logged `p99=75000ms`, its 75 s top bucket,
+  for calls that had hung 3,600 s, and restarted the database 15 times in 24 h.
 - Report p50/p95/p99, not the average; keep max/p99.9 visible for tail
   debugging. Track tail latency per dependency, not just at the edge.
 
@@ -286,7 +297,7 @@ Rules:
 - **Accept a new scrape target on the series arriving, never on discovery.** A target
   list showing `1 target` means a selector matched; read the per-target `health` and
   `lastError` beside it, then confirm the series exists
-  (`sota-code-security` rules/14 §4b). **A port declaration does not state the protocol
+  ([`sota-code-security` rules/14](../../sota-code-security/rules/14-control-not-in-force.md) §4b). **A port declaration does not state the protocol
   spoken on it**: a container advertising `metrics:9090` says nothing about TLS, and
   scraping HTTP where HTTPS is served returns `400 Client sent an HTTP request to an
   HTTPS server` — an error easily read as a broken exporter. `curl` the endpoint both
@@ -300,27 +311,42 @@ Rules:
 - [ ] New scrape targets accepted on **series arriving**, not on discovery: per-target
       `health`/`lastError` read, endpoint probed for scheme (HTTP vs TLS) before the config
       was written, and any skipped certificate verification carries its reason inline (§7).
-- [ ] RED metrics exist per service and per route (rate, errors with a
-      defined error definition, duration as histogram).
+- [ ] RED metrics exist per service and per route (rate, errors defined as
+      5xx + timeouts and not 4xx, duration as histogram) (§1).
 - [ ] USE metrics exist for every owned bounded resource: DB/HTTP connection
-      pools, worker pools, internal queues (utilization AND saturation).
-- [ ] Queue consumers expose lag/oldest-message-age.
+      pools, worker pools, internal queues (utilization AND saturation) (§1).
+- [ ] Queue consumers expose lag/oldest-message-age (§1).
 - [ ] No gauges used for latency or event counts; counters are `_total`,
-      units in names, base units.
+      units in names, base units; no deltas hand-computed from raw counter
+      values (`rate()`/`increase()` handle resets); derived current-state
+      gauges are callbacks, not values remembered and set (§2).
 - [ ] Grep label usage: no user IDs, raw paths/URLs, error strings, or other
       unbounded values as labels; route templates used; series counts per
-      metric known and bounded; cardinality-growth alert exists.
+      metric known and bounded; cardinality-growth alert exists; a pipeline
+      relabel/drop rule backstops accidental unbounded labels (§3).
 - [ ] No dashboard or alert averages percentiles; quantiles computed from
-      bucket sums across instances; summaries not aggregated.
+      bucket sums across instances; summaries not aggregated (§4).
 - [ ] Histogram buckets chosen around SLO thresholds (or native/exponential
-      histograms in use); latency SLI computed from a bucket boundary.
+      histograms in use); latency SLI computed from a bucket boundary (§4).
+- [ ] Nothing reads a quantile at the top finite bucket boundary as a latency, and
+      no alert or automated action fires on a quantile without a minimum-count
+      guard on the same window (§4).
 - [ ] Exemplars flow end-to-end (SDK → exposition → TSDB → dashboard), or
-      spanmetrics provides the metric↔trace bridge.
-- [ ] `service.version` and environment present on all series; deploys are
+      spanmetrics provides the metric↔trace bridge (§5).
+- [ ] (**Medium**) OTel metrics (§6): instruments carry semantic-convention
+      names and units (`http.server.request.duration` in seconds); one naming
+      scheme runs end-to-end (Prometheus's OTLP `translation_strategy` chosen,
+      not left at its default); each exporter sets the aggregation temporality
+      its backend expects (cumulative for Prometheus) instead of assuming it;
+      per-instance non-additive readings are Gauges, not UpDownCounters. Probe
+      for OTLP metric exporters with no temporality in the same file — each
+      file listed is a finding unless its config sets temporality elsewhere:
+      `grep -rlE 'OTLPMetricExporter|Otlp(Grpc|Http)MetricExporter|otlpmetric(grpc|http)' --include='*.py' --include='*.go' --include='*.js' --include='*.ts' --include='*.java' --include='*.kt' . | while IFS= read -r f; do grep -qE '[Tt]emporality' "$f" || echo "$f"; done`
+- [ ] `service.version` and environment present on all series (§7); deploys are
       correlatable with metric shifts.
 - [ ] Does any before/after claim from production telemetry rest on exactly two
       points (`now` vs `offset X`)? The intervening window must be sampled, and
       "is it still happening" answered with a load-invariant absolute count
       rather than a percentile, whose denominator moves on its own (§4a).
-- [ ] Metrics pipeline self-monitored (scrape/export failures alerted);
+- [ ] Metrics pipeline self-monitored (§7) (scrape/export failures alerted);
       unused metrics pruned.

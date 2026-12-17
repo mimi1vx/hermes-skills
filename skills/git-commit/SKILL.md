@@ -15,6 +15,7 @@ Generate Conventional Commits messages that tell a complete story for future cod
 
 - **NEVER add Co-Authored-By or mention any agent** in the commit message.
 - **Never use `git add -A` or `git add .`** — commit only files already staged and understood.
+- If nothing is staged, show the unstaged changes and ask which files to stage by name; never stage everything. If the staged diff mixes unrelated changes, propose splitting it into separate commits. Match the subject style visible in `git log`.
 - **The user MUST confirm before `git commit` or `git push`.** These are intentionally not in `allowed-tools`.
 
 ## Workflow

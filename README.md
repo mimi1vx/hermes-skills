@@ -57,6 +57,17 @@ lists directories under `skills/` and reads `<dir>/SKILL.md`, so a nested
 | [sota-rust](skills/sota-rust) | Rust engineering (2026) |
 | [sota-testing](skills/sota-testing) | Testing strategy and practice |
 | [sota-typescript](skills/sota-typescript) | TypeScript and JavaScript (2026) |
+| [binscout-re](skills/binscout-re) | Static binary reverse engineering (binscout CLI/MCP) |
+| [codebase-design](skills/codebase-design) | Deep-module vocabulary and design-it-twice |
+| [sota-api-design](skills/sota-api-design) | API contract design: REST, GraphQL, gRPC, webhooks |
+| [sota-data-engineering](skills/sota-data-engineering) | Data pipelines, orchestration, and data quality |
+| [sota-golang](skills/sota-golang) | Go engineering (2026) |
+| [sota-privacy-compliance](skills/sota-privacy-compliance) | Privacy engineering and regulatory compliance |
+| [sota-sandboxing](skills/sota-sandboxing) | Isolation boundaries and agent sandboxing |
+| [sota-shell-scripting](skills/sota-shell-scripting) | Shell scripting safety and robustness |
+| [sota-skill-security](skills/sota-skill-security) | Auditing skills as an attack surface |
+| [sota-swift](skills/sota-swift) | Swift engineering (2026) |
+| [writing-for-agents](skills/writing-for-agents) | Writing skills agents can route on and load cheaply |
 
 ### Autonomous AI agents
 

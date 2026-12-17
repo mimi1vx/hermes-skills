@@ -71,7 +71,18 @@
         "sota-rust",
         "sota-testing",
         "sota-typescript",
-        "spec-to-plan"
+        "spec-to-plan",
+        "binscout-re",
+        "codebase-design",
+        "sota-api-design",
+        "sota-data-engineering",
+        "sota-golang",
+        "sota-privacy-compliance",
+        "sota-sandboxing",
+        "sota-shell-scripting",
+        "sota-skill-security",
+        "sota-swift",
+        "writing-for-agents"
       ]
     }
   ]
