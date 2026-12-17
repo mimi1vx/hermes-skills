@@ -30,6 +30,28 @@ A body line that reduces to only the chapter marker after stripping
 keep the bare header. Never invent a title, and never leave the residue as a
 lone body paragraph.
 
+## Header defects that are not missing titles
+
+A census for bare `# Chapter N` alone misses two defect shapes that look
+titled. Check for both before generating anything:
+
+- **Site text glued in front.** A header like `# Up - Chapter 140` carries
+  text the live chapter page does not have — confirm against the live page,
+  then normalize to the bare header. Extend the census with
+  `^# .+ Chapter [0-9]+$` so prefixed forms surface alongside bare ones.
+- **Story text glued behind.** A header like `# Chapter 42"Well, the
+  appraised ...` means the heading match ate the first body paragraph as the
+  title, so the body is missing its first line. Split the header at the
+  chapter marker, restore the swallowed line as the body's first paragraph,
+  and assert total word count across `out/` is unchanged before calling it
+  done.
+- **Title without its number.** Some uploads emit title-only headers
+  (`# Cube (1)`) with no chapter number anywhere in the line. Normalize to
+  the book's own `Chapter N: Title` style taking N from the filename — never
+  by concatenating when the body title already carries the number (that is
+  the doubled-header defect, not this one). Assert the word-count delta
+  equals the added header words only, proving no body was touched.
+
 ## Clean-up ordering: targeted fixer is never last
 
 A one-off fixer (translator credits, a header mangling, a title promotion)

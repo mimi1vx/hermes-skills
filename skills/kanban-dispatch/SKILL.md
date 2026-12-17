@@ -45,6 +45,60 @@ collect findings from the task itself.
    then `complete <id> --result "..."` — bare `complete` with no result
    text is refused, so always pass the summary of what was done.
 
+## Status check ("status of kanban?")
+
+Report every board, not just the current one — an empty current board
+proves nothing about the rest:
+
+1. `hermes kanban boards list` — active boards only, current marked `●`.
+2. Per non-archived board: `hermes kanban --board <slug> stats`, `list`,
+   `diagnostics`, `assignees` — counts by status plus blocked titles.
+3. Archived boards refuse the CLI (`kanban board '<slug>' is archived;
+   refusing to recreate its database`) and live under
+   `$HERMES_HOME/kanban/boards/_archived/<slug>-<ts>/kanban.db`; the stub
+   at `boards/<slug>/board.json` may say only `archived: true`. Read the
+   archived DB read-only (`SELECT id, status, assignee, title FROM tasks`
+   via `sqlite3.connect('file:...?mode=ro', uri=True)`) instead of
+   retrying CLI calls or unarchiving behind the user's back.
+4. Check watcher crons/scripts that point at a board: once that board is
+   archived the script's `show` calls return empty and it stays silent
+   forever, its state file frozen at the last seen status/run — report
+   that as a stale watcher, not as "no changes on the board."
+5. Dispatcher liveness is separate from workload: a `kanban dispatcher:`
+   line in the gateway log (e.g. zombie-worker reap) proves the dispatcher
+   is alive even with zero tasks.
+
+Standing rule for this user: old kanban work stays parked. Report
+blocked/done titles on archived boards, but do not unarchive, unblock, or
+redispatch them without an explicit ask — they are done or no longer
+relevant until the user says otherwise.
+
+## Probe recipe ("does the worker path work?")
+
+After a version upgrade, provider/config change, or a history of
+fallback-chain crashes, prove the whole path end-to-end with one
+throwaway task instead of arguing from logs:
+
+1. Create on the default/active board, scratch workspace, assigned to a
+   profile that exists on disk (`assignees`): `create "probe-..." --assignee <profile> --workspace scratch --max-runtime 90s --max-retries 1 --body "..."`.
+   Body must be self-contained: run one cheap terminal command
+   (`date -u; hostname; pwd`), post its full output as a task COMMENT,
+   complete with a one-line summary carrying an explicit marker
+   (e.g. `PROBE_OK`), no network calls. State the deliverable lives in
+   comments/completion text — scratch workspaces are wiped on completion.
+2. `dispatch --json` — require the task in `spawned`, then `show` must
+   show `claimed` + `worker_bound`. Spawned alone only means a process
+   started; bound + heartbeat means a live worker.
+3. Poll `show` until `done`/`blocked` (a 90s-capped probe finishes in
+   ~1–2 min). Verify all three, not just status: `runs` outcome
+   `completed`, the comment body matches the command output, and
+   `log <id>` ends `rc=0`.
+4. A probe that dies with the fallback-chain message proved the opposite
+   — triage with the per-provider breakdown in Failure handling before
+   claiming the path is fixed or broken; a clean spawn is not a pass.
+5. Leave the completed probe as board history or archive it per the
+   user's board hygiene; never leave it running.
+
 ## Failure handling
 
 - Consecutive nonzero-exit crashes trip `failure_limit` (default 2) and park the task as `blocked` — `dispatch --dry-run` then spawns 0 and the fix is `unblock <id>`, not another dispatch. Rate-limited exits (rc=75, quota wall) requeue without counting a failure no matter how many in a row, so only nonzero crashes arm the limiter. Pull the cause first from `runs <id> --json` (full error metadata, worker last-output is truncated there) plus the board log file `logs/<id>.log` sitting next to the board's kanban.db.

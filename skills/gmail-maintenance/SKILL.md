@@ -43,7 +43,15 @@ burst-skewed by one active thread, so sample slices across the mailbox
 depth (`envelope list -m MBOX -p <N> -s 500 --json` for several widely
 spread pages plus the newest), save each to a file, and aggregate `from`
 addresses across all slices — full-mailbox `imap search --from` counts
-only pay off once the candidates are known. Frame the cleanup with an
+only pay off once the candidates are known. When unread is enumerable (low
+thousands), sweep it whole instead of sampling: page
+`envelope search -m MBOX -s 500 -p <N> --json "not flag seen"` to one file
+per page, then aggregate sender and subject counts across ALL pages in a
+script file and audit every mixed sender's subjects before assigning keep
+or delete. Write one ID file per delete rule, assert zero overlap between
+delete sets and between delete and keep sets, and reconcile coverage (keep
++ delete vs total, with a sender breakdown of the leftover) before
+presenting the batch — the leftover table is what catches rules you forgot. Frame the cleanup with an
 age distribution first (`imap search -m MBOX --before YYYY-MM-DD` at
 1/2/3-year cutoffs); it decides whether rules need a `--before` cutoff
 at all.
@@ -64,6 +72,16 @@ cat keep1.uids keep2.uids | sort -n -u > keep.uids
 comm -23 all.uids keep.uids > del.uids
 ```
 
+When a full sweep to envelope-JSON files already exists (step 1), prefer
+writing each rule's ID file straight from the swept envelopes — the
+envelope `id` is the IMAP UID `imap move` accepts — instead of re-running
+per-sender searches. One script pass partitions the audited IDs into
+`del_<rule>.txt` files, asserts zero overlap between delete sets and
+against the keep set, and reconciles keep + delete against the swept total
+before anything moves. IDs taken from the audited sweep are exactly the set
+the user approved; freshly re-searched UIDs can shift under parallel
+clients and silently change the scope.
+
 Typical keep-set: order/receipt/invoice/payment subjects plus the
 mailbox locale's commercial stems (ASCII stems only, e.g. Czech
 faktura/objedn/platba — diacritic forms silently match nothing, see
@@ -71,11 +89,17 @@ pitfalls), password/verification/security subjects, the user's
 own-domain subjects, security and dependency-update senders. Verify each
 keep-set returns its expected count before subtracting.
 
+Standing exception for this user: Snapchat notifications are delete-on-sight
+even when the notification subject names a family member — automated
+'X sent you new messages' mail is trash, not correspondence. Keep this as
+a delete rule in every sweep unless the user reverses it.
+
 ### 3. Present the approval batch, then move in chunks
 
 Report per rule: mailbox, selector, count to delete, what is kept, and
 that the move is Trash-first (recoverable; Gmail auto-purges Trash after
-30 days). Move with IMAP UIDs as a comma SEQUENCE, ~400 per call, in a
+30 days). State the sweep total and the mailbox's live unread count
+side by side so a truncated page set is visible before approval. Move with IMAP UIDs as a comma SEQUENCE, ~400 per call, in a
 background job with a log when there are more than ~10 chunks:
 
 ```bash
@@ -94,6 +118,14 @@ A chunk can half-succeed despite the error, so verify state, not exit
 codes: the delete-set searches must return 0, keep-sets unchanged, and
 `mailbox list --counts` must show Inbox −N / Trash +N exactly. Re-collect UID lists from fresh searches before any retry pass — moved UIDs vanish from the source mailbox, so stale lists mislead both retries and verification.
 
+Before every retry pass, re-sweep the unread set and intersect it with the
+failed chunk's IDs — retry ONLY the IDs actually still present. A failed
+chunk often moved most of its messages (errors reported after delivery),
+so blindly re-moving the whole chunk replays already-moved UIDs and
+understates what remains; the intersection is the retry list, and an
+empty intersection means the 'failed' chunk fully landed — record that
+instead of retrying. Split to 50/25 only over the still-present remainder.
+
 ### 5. Make recurrence a script + cron, not a memory
 
 Encode approved rules in a script (dynamic `--before $(date -d '14 days
@@ -104,7 +136,12 @@ register it as a `no_agent` script cron with local delivery. The cron `script` f
 
 - Trusting a move's exit code over mailbox state — a failed MOVE can still
 deliver (Gmail Spam moves report failure after succeeding); always
-re-search source and target to confirm where the mail is.
+re-search source and target to confirm where the mail is. An ambiguous log
+tail (a `--log-level` hint line instead of a delivery confirmation) is not
+a success either — re-search that rule in both mailboxes, since a chunk can
+half-move with no error surfaced. Post-verify every rule with an UNFILTERED
+search too: already-read mail matching the rule was never in the unread
+sweep files and silently stays behind.
 - Trusting a delegated scoping count — re-run the searches yourself before
 presenting the approval batch, because a report's count can understate
 reality by orders of magnitude; if your count differs from the approved
@@ -121,6 +158,12 @@ nothing; use ASCII stems or `envelope search` for those.
 - Piping himalaya output into an interpreter — blocked by the security
 scanner; redirect to files and parse with grep/cut/sort, or write a
 script file and run it by path.
+- Presenting a sweep whose page count stops short of the mailbox total —
+paging `-s 500` a few pages deep silently truncates when unread runs to
+thousands, so the proposal understates the same rules' scope. Keep paging
+until a page returns fewer than the page size, then cross-check the swept
+count against the UNREAD column from `mailbox list --counts` before
+presenting anything; a mismatch means the sweep, not the rules, is wrong.
 - Precomputing UID sets across several label mailboxes, then moving in
 one pass — trashing from one label trashes the whole message globally,
 so every later set is stale and the moves warn on missing UIDs; search

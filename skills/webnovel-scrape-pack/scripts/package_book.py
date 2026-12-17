@@ -89,7 +89,7 @@ def write_epub(chapters, path, title):
     book.toc = toc
     book.add_item(epub.EpubNcx())
     book.add_item(epub.EpubNav())
-    book.spine = ["ncx", "nav"] + items
+    book.spine = ["nav"] + items
     epub.write_epub(path, book, {"ignore_ncx": True})
     print(f"[epub] {path} ({os.path.getsize(path) // 1024} KB, {len(items)} chapters)")
 

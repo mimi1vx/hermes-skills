@@ -10,7 +10,10 @@ them leave the word count plausible:
   * gaps, computed against the real 1..max range rather than the TOC's own output
   * doubled headers, e.g. "# Chapter 2962: Chapter 2960: Teaming Up ..." — the
     site printed a number that disagrees with the URL, and both were kept
-  * untitled headers ("# Chapter 63" with no title after the colon)
+  * bare headers ("# Chapter 63" with no title after the colon), counted
+    separately from numberless titled headers ("# Real Title") — the latter
+    are the correct shape on hosts whose bodies carry the title, so flagging
+    them en masse as "untitled" buries the real bare-header signal
   * a header whose number disagrees with its filename
 
 Exit status is 1 when anything is wrong, so it can gate a build.
@@ -25,6 +28,7 @@ import re
 
 NUM = re.compile(r"chapter-(\d+)", re.I)
 HEAD = re.compile(r"^#\s+(.*)$")
+BARE = re.compile(r"^Chapter \d+$")
 
 
 def main() -> int:
@@ -55,21 +59,22 @@ def main() -> int:
     gaps = sorted(set(range(1, hi + 1)) - set(uniq))
     dups = {n: fs for n, fs in nums.items() if len(fs) > 1}
 
-    doubled, untitled, mismatched = [], [], []
+    doubled, bare, mismatched = [], [], []
     for f in files:
         head = HEAD.match(open(f, encoding="utf-8").readline().strip())
         if not head:
             mismatched.append((f, "no '#' header"))
             continue
-        title = head.group(1)
+        title = head.group(1).strip()
         fnum = NUM.search(os.path.basename(f))
         n = int(fnum.group(1)) if fnum else -1
         if title.count("Chapter") > 1:
             doubled.append((f, title))
+        if BARE.match(title):
+            bare.append((f, title))
+            continue
         m = re.match(r"Chapter (\d+)\b", title)
-        if not m:
-            untitled.append((f, title))
-        elif n != -1 and int(m.group(1)) != n:
+        if m and n != -1 and int(m.group(1)) != n:
             mismatched.append((f, f"header says {m.group(1)}, file says {n}"))
 
     print(f"files           : {len(files)}")
@@ -78,13 +83,15 @@ def main() -> int:
     print(f"gaps in 1..{hi}   : {len(gaps)} {gaps[:12]}")
     print(f"duplicate nums  : {len(dups)} {sorted(dups)[:12]}")
     print(f"doubled headers : {len(doubled)}  {[os.path.basename(f) for f, _ in doubled[:6]]}")
-    print(f"untitled headers: {len(untitled)}  {[os.path.basename(f) for f, _ in untitled[:6]]}")
+    print(f"bare headers    : {len(bare)}  {[os.path.basename(f) for f, _ in bare[:6]]}")
     print(f"header/filename mismatch: {len(mismatched)}")
     for f, why in mismatched[:6]:
         print(f"    {os.path.basename(f)}: {why}")
 
     bad = gaps or dups or doubled or mismatched
-    # untitled is a legitimate end state when the source has no titles
+    # Bare headers are legitimate when the source has no titles; they do not
+    # gate the build, but the count stays printed so a genuinely untitled
+    # book remains visible.
     print("OK" if not bad else "PROBLEMS")
     return 1 if bad else 0
 

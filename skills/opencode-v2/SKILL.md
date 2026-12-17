@@ -67,13 +67,32 @@ opencode run --server http://127.0.0.1:4096 -f file.ts 'Review for bugs'
 
 ## Hermes procedure (verified against a live V2 server)
 
-1. Binary: `~/.bun/bin/opencode` (v2.0.22) — inside the Hermes container it IS
-   on the default PATH (`$HOME/.bashrc` and `.profile` prepend `$HOME/.bun/bin`,
-   and `which opencode` resolves to a bun-global symlink into
-   `~/.bun/install/global/node_modules/@opencode/cli`). On other machines it may
-   not be, so keep the belt-and-braces `export PATH="$HOME/.bun/bin:$PATH"`
-   before use rather than assuming.
-   Auth: `OPENCODE_SERVER_PASSWORD` env (username defaults to `opencode`).
+1. Binary: `~/.bun/bin/opencode` — detect the real install method from the
+   binary path/symlink before upgrading: `~/.bun/bin/opencode` ->
+   `~/.bun/install/global/node_modules/@opencode/cli` means bun-global, so
+   upgrade with `opencode upgrade --method bun` (read `opencode upgrade
+   --help` for the exact flag; `--method` takes
+   `curl|npm|pnpm|bun|yarn|brew`). Match the local client to the server
+   version and verify with `opencode --version` plus the authenticated API
+   call below — a version-mismatch warning on stderr means the upgrade did
+   not take. Inside the Hermes container it IS on the default PATH
+   (`$HOME/.bashrc` and `.profile` prepend `$HOME/.bun/bin`); on other
+   machines keep the belt-and-braces `export PATH="$HOME/.bun/bin:$PATH"`
+   rather than assuming. Never probe with `which` alone — print the resolved
+   symlink target. Note an upgraded client does not imply a local background
+   service is running (`opencode service status` can legitimately say
+   `stopped` while remote `--server` access works fine).
+   Auth is *server-side*, in two separate layers — do not conflate them:
+   HTTP Basic to the server uses username `opencode` (or
+   `OPENCODE_SERVER_USERNAME`) and `OPENCODE_SERVER_PASSWORD` from the env
+   (stored in `$HERMES_HOME/.env`; the same password also lives in
+   `~/.config/opencode/service.json`, where its `env` block can carry
+   provider keys such as `OPENCODE_GO_API_KEY` for the local service).
+   Model/provider auth (`opencode auth list`) is evaluated on the server
+   that executes the session, so an empty local `auth list` is expected and
+   is NOT an access problem when `--server` calls authenticate. When
+   answering "how is access configured", report both layers separately and
+   mask every secret value (presence + length only).
    List via the raw API because bare `session list` 500s when local cwd isn't
    a server project: `opencode api --server <url> GET /api/session`.
    A bare `run` without a session 500s — always create the session first,
@@ -98,11 +117,13 @@ opencode run --server http://127.0.0.1:4096 -f file.ts 'Review for bugs'
 - Needs model auth (`opencode auth login`) or a custom provider with a key;
   without it runs fail at model load.
 - Binary + REST recipe live-verified against the Mac V2 server 2026-10-04.
-- Server address verified 2026-10-10: **http://192.168.64.1:49374** (the
-  192.168.66.1 / 127.0.0.1:4096 addresses in earlier notes are stale — the
-  Mac's lease moved). Probe before use; a 000 curl exit means unreachable,
-  not auth failure. Server runs v2.0.26 while the local client is v2.0.22
-  (works, prints a version warning).
+- Server address drifts with DHCP — treat any stored IP as a hint, not
+  fact. Probe candidates live before use: connection refused / curl 000 =
+  unreachable, 401 = alive but unauthenticated, a JSON `data` array from
+  `opencode api --server <url> GET /api/session` = authenticated and working.
+  When an address moves, update every place it is stored (skill notes,
+  memory, every config copy of the URL) in the same pass — a half-updated
+  address keeps failing on the surface you forgot.
 - `opencode stats --server <url> --days 30 --models --cost --json` works from
   the local client and returns the full per-model token/cost breakdown.
 

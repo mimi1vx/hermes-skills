@@ -14,10 +14,23 @@ When a user asks you to work with GitHub, run this check first:
 git --version
 gh --version 2>/dev/null || echo "gh not installed"
 
+# Resolve where gh actually reads its token from — GH_CONFIG_DIR wins over
+# the default, and env tokens win over the config file.
+echo "GH_CONFIG_DIR=${GH_CONFIG_DIR:-<empty>}"
+echo "GH_CONFIG_FILE=${GH_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/gh}/hosts.yml"
+[ -n "$GH_TOKEN" ] && echo "GH_TOKEN=set" || echo "GH_TOKEN=unset"
+[ -n "$GITHUB_TOKEN" ] && echo "GITHUB_TOKEN=set" || echo "GITHUB_TOKEN=unset"
+
 # Check if already authenticated
 gh auth status 2>/dev/null || echo "gh not authenticated"
 git config --global credential.helper 2>/dev/null || echo "no git credential helper"
 ```
+
+> PITFALL: never assume `~/.config/gh/hosts.yml` is the live config — a stale
+> or cross-OS `GH_CONFIG_DIR` (e.g. pointing at a macOS path inside a Linux
+> container) makes `gh auth status` fail while the default path looks absent.
+> Always echo `GH_CONFIG_DIR` and check the resolved `hosts.yml` exists before
+> re-authenticating or rewriting credentials.
 
 **Decision tree:**
 1. If `gh auth status` shows authenticated → you're good, use `gh` for everything

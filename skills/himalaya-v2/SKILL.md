@@ -126,7 +126,7 @@ himalaya envelope list -m "INBOX" -s 50 -p 1 --json   # -s = page size, -p = pag
 himalaya search --mailbox INBOX "from:boss newer_than:1d" --json
 himalaya message read 42                         # prints message-level info
 himalaya message read 42 --raw > /tmp/m42.eml    # full MIME: parse the body out, e.g. python email lib get_body(preferencelist=('plain',))
-himalaya message add 42 --flag seen
+himalaya flag add -m Inbox -f seen 42 43        # mark read (add=set-keeping; also set/remove variants)
 himalaya message copy 42 --from "INBOX" --to "Archive"
 himalaya message delete 42                        # or flags add + expunge
 himalaya attachment list 42
@@ -161,9 +161,14 @@ than an error.
   Anything after the options is swallowed into the query string, which is why
   the existing greedy-query rule and this one are the same rule applied twice.
 - **Message IDs are mailbox-scoped.** An envelope ID from INBOX is meaningless in
-  another mailbox — pass the same `-m <mailbox>` to `message read/delete` that
-  the envelope was listed from, or the command acts on the wrong message or
-  reports success on zero messages.
+  another mailbox — pass the same `-m <mailbox>` to `message read/delete`,
+  `flag add/set/remove`, and `message move/copy` that the envelope was listed
+  from (omitted `-m` defaults to inbox, which is only correct for inbox work),
+  or the command acts on the wrong message or reports success on zero messages.
+- **Snapshot IDs stay valid while new mail arrives.** Envelope IDs behave like
+  stable UIDs (increasing), so an ID list built from paginated output remains
+  usable after new messages land. Before a bulk run, spot-check by re-reading
+  one ID and confirming sender/subject match the snapshot.
 - **Gmail labels overlap: counts double-count and deletes cross labels.** The
   same message unread in INBOX and in a custom label inflates per-label unread
   totals, and `message delete` trashes it everywhere, not just from one label.
@@ -173,6 +178,11 @@ than an error.
 - **There is no `before` filter.** v2 dropped it; use `before:` in a query clause
   or filter on the returned date field.
 - **Join filters with `and`** — the query language is not implicit.
+- **Multi-word subject phrases don't search reliably — filter client-side.** A
+  query like `subject Run failed` can silently return zero hits while matching
+  mail exists (field takes a single token; `subject:` colon form is rejected).
+  For subject-based sets, paginate the envelopes and match `subject` in a
+  script instead of trusting the query.
 - **The table's FLAGS column means STARRED, not seen.** A message can read as
   unread in the list while being starred, and vice versa. To find genuinely
   unread mail, search `subject X and flag seen` and subtract; never trust the
@@ -189,6 +199,13 @@ than an error.
   word-splitting across `cat`; chunk IDs (10–50 per call) so a long sweep that
   exceeds foreground timeouts can also run as a background job; and on a
   zero-count result bisect the chunk instead of retrying it whole.
+- **A batch that errors may still have moved the messages.** An error line
+  (e.g. `FETCH returned no body`) does not prove zero messages moved — the
+  server can apply the move and still return a response the CLI reports as a
+  failure. Before bisecting or retrying, probe: re-read one ID from the source
+  mailbox (gone = moved, not failed) and compare `mailbox list --counts`
+  before/after (inbox must drop, trash must grow by the same amount). Only
+  re-run the IDs still present.
 - **On Gmail-over-IMAP there is no `Archive` mailbox — archive by moving to
   `[Gmail]/All Mail`.** `message move --from INBOX --to "[Gmail]/All Mail" <ids>`
   drops the INBOX label and keeps the mail. Verify with a `not flag seen`

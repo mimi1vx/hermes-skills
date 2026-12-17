@@ -41,6 +41,10 @@ execute a destructive scope without explicit user approval of the delete set.
 - Sample with `himalaya envelope search -m BOX -s N --json "from X and
   subject Y"` (note the `and`; bare juxtaposition is a parse error) and read
   subjects before committing to a rule.
+- For a recent window (cutoff-based tools already handled old mail), paginate
+  `envelope list -p N -s 100 --json` to files and aggregate sender counts plus
+  seen/unseen split in one pass — then list every candidate subject before
+  proposing the set.
 
 ### 2. Prove the keeps are outside the delete set
 
@@ -50,6 +54,12 @@ execute a destructive scope without explicit user approval of the delete set.
 - For every protected category (orders, receipts, payments, passwords,
   security alerts, account notices), run a subject search inside the candidate
   set and require zero hits before deleting.
+- Treat social-notification senders (`X sent you new messages`) as mixed — the
+  notification is noise but may signal real human contact, so confirm the
+  underlying thread before including them.
+- Treat promo senders with transactional lookalikes (order confirmations,
+  account/VIP notices, bank statements sharing a From domain with marketing)
+  as mixed — exclude by envelope ID after reading subjects, never by sender.
 - Build the delete set as UID files and subtract keep sets with
   `comm -23 delete.uids keep.uids` — keeps stay enumerable and auditable.
 
